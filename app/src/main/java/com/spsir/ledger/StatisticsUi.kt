@@ -57,7 +57,7 @@ fun StatisticsPanel(rows: List<LedgerRow>, categories: List<Category>, scope: St
             if (period == StatPeriod.WEEK) Text("周一至周日", style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { anchorText = LocalDate.now().toString() }, contentPadding = PaddingValues(0.dp)) { Text("回到本${period.label}") }
         }
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = SummaryColor, contentColor = OnSummaryColor)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text("${period.label}度收支一览", style = MaterialTheme.typography.titleMedium)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,14 +1,14 @@
-# SPSir · Android 0.4.7
+# SPSir · Android 0.4.8
 
 个人手动记账应用：Kotlin + Jetpack Compose + Room / SQLite，支持 Android 8.0（API 26）及以上。单机单人使用，账本只保存在本机。
 
-当前版本 **0.4.7**（versionCode 12）· 数据库版本 4 · 备份格式 4。更新内容见 [0.4.7 说明](docs/RELEASE-NOTES-0.4.7.md)。
+当前版本 **0.4.8**（versionCode 13）· 数据库版本 4 · 备份格式 4。更新内容见 [0.4.8 说明](docs/RELEASE-NOTES-0.4.8.md)。
 
 ## 快速开始
 
 | 目的 | 做法 |
 |---|---|
-| 装到手机试用 | 双击 `build-apk.cmd`，得到 `app/build/outputs/apk/debug/SPSir-0.4.7.apk`，复制到手机安装。详见 [安装 APK](docs/INSTALL-ANDROID.md) |
+| 装到手机试用 | 双击 `build-apk.cmd`，得到 `app/build/outputs/apk/debug/SPSir-0.4.8.apk`，复制到手机安装。详见 [安装 APK](docs/INSTALL-ANDROID.md) |
 | 在电脑上运行 | 双击 `run-debug.cmd`，启动 `SPSir_API35` 模拟器并安装调试包 |
 | 生成正式版 | 双击 `build-release.cmd`，产出签名 APK 与 `update.json`。流程见 [正式发布](docs/RELEASE.md) |
 | 跑测试与 Lint | `.\scripts\Check.ps1` |
@@ -25,6 +25,7 @@
 | 查找 | 跨月备注搜索，可组合日期、收支、类别、事件条件。 |
 | 数据 | 隐藏／恢复预设分类；完整 JSON 备份与恢复，覆盖前保留副本。 |
 | 更新 | 启动时检查 GitHub 正式版，可在工具页关闭；下载由浏览器完成。 |
+| 外观 | 工具页切换浅色／暗色主题，选择保存在本机；暗色以黑、深灰和低饱和绿色为主。 |
 
 不支持多设备同步、账户余额、预算、退款、自动支付识别与自动汇率。
 
@@ -37,7 +38,7 @@
 | [安装手机试用包](docs/INSTALL-ANDROID.md) | 生成、安装、签名迁移 |
 | [正式发布与更新](docs/RELEASE.md) | 版本流程、GitHub Release、更新校验 |
 | [0.4 需求](docs/REQUIREMENTS-0.4.md) | 本版需求与验收 |
-| [0.4.7 验证记录](docs/BUILD-0.4.7.md) | 测试、Lint、签名与 SHA-256 |
+| [0.4.8 验证记录](docs/BUILD-0.4.8.md) | 测试、Lint、签名与 SHA-256 |
 | 历史记录 | `docs/` 下的 `BUILD-*.md` |
 
 ## 开发

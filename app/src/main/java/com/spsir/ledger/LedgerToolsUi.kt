@@ -53,7 +53,8 @@ fun BackupTools(state: LedgerState, vm: LedgerViewModel) {
 @Composable
 fun LedgerDateField(label: String, value: String, enabled: Boolean = true, onChange: (String) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag("date-$label"), shape = MaterialTheme.shapes.small) {
+    val prepareSelection = rememberPrepareSelection()
+    OutlinedButton(onClick = { prepareSelection(); open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag("date-$label"), shape = MaterialTheme.shapes.small) {
         Text("$label：${value.ifEmpty { "不限" }}")
     }
     if (open) {

@@ -23,7 +23,7 @@ fun LazyListScope.publicEventContent(bundle: PublicBundle, balances: List<Member
     val archived = state.events.find { it.id == bundle.event.eventId }?.archived == true
     val total = balances.fold(0L) { sum, b -> Math.addExact(sum, b.paid) }
     item {
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = SummaryColor, contentColor = OnSummaryColor)) {
             Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("事件总额", style = MaterialTheme.typography.labelLarge)
                 Text("¥ ${Money.format(total)}", style = MaterialTheme.typography.headlineLarge)
@@ -134,12 +134,13 @@ fun PublicExpenseEditor(initial: EntryDraft, existing: SharedExpense?, bundle: P
         modifier = Modifier.systemBarsPadding().imePadding().fillMaxWidth().padding(horizontal = 16.dp),
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         text = {
+            val prepareSelection = rememberPrepareSelection()
             Column(Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (archived) Text("事件已归档，请先取消归档")
                 OutlinedTextField(amount, { amount = it }, label = { Text(if (currency == "CNY") "项目总额" else "原币总额") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, enabled = canEdit)
                 ChoiceField("币种", currency, MoneyCurrency.entries.map { it.name to "${it.name} · ${it.label}" }, canEdit) { currency = it }
                 if (currency != "CNY") OutlinedTextField(rmb, { rmb = it }, label = { Text("人民币总额") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, enabled = canEdit)
-                OutlinedButton(onClick = { picking = true }, enabled = canEdit) { Text("分类：${state.categories.find { it.id == category }?.name ?: "请选择"}") }
+                OutlinedButton(onClick = { prepareSelection(); picking = true }, enabled = canEdit) { Text("分类：${state.categories.find { it.id == category }?.name ?: "请选择"}") }
                 ChoiceField("付款人", bundle.members.find { it.id == payer }?.name.orEmpty(), bundle.members.sortedBy { it.position }.map { it.id to it.name }, canEdit) { payer = it }
                 Text("参与者", style = MaterialTheme.typography.labelLarge)
                 TextButton(onClick = { selected = bundle.members.map { it.id } }, enabled = canEdit) { Text("全选") }

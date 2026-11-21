@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -37,7 +36,14 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.DKGRAY),
         )
         setContent {
-            LedgerTheme {
+            val preferences = remember { getSharedPreferences("appearance", MODE_PRIVATE) }
+            var dark by rememberDarkAppearance(preferences)
+            SideEffect {
+                val style = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.DKGRAY)
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            LedgerTheme(dark = dark) {
                 val vm: LedgerViewModel = viewModel()
                 val state by vm.state.collectAsStateWithLifecycle()
                 val updates: UpdateViewModel = viewModel()
@@ -47,6 +53,8 @@ class MainActivity : ComponentActivity() {
                     createPublic = vm::createPublic, savePublic = vm::savePublic, deletePublic = vm::deletePublic,
                     saveMember = vm::saveMember, deleteMember = vm::deleteMember, renameEvent = vm::renameEvent, archiveEvent = vm::archiveEvent,
                     saveTransfer = vm::saveTransfer, deleteTransfer = vm::deleteTransfer, onScopeChange = vm::setStatisticsScope, backupTools = {
+                        AppearanceSettings(dark) { dark = it }
+                        HorizontalDivider()
                         BackupTools(state, vm)
                         UpdateTools(updateState, updates::automatic) { updates.check(manual = true) }
                     })
@@ -386,11 +394,11 @@ fun LedgerScreen(
 
 @Composable
 private fun TotalCard(rows: List<LedgerRow>, title: String, showIncome: Boolean = true, statistics: Boolean = false) {
-    Card(Modifier.fillMaxWidth().testTag("total-$title").semantics(mergeDescendants = true) {}, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary)) {
+    Card(Modifier.fillMaxWidth().testTag("total-$title").semantics(mergeDescendants = true) {}, colors = CardDefaults.cardColors(containerColor = SummaryColor, contentColor = OnSummaryColor)) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.8f))
+            Text(title, style = MaterialTheme.typography.labelLarge, color = OnSummaryColor.copy(alpha = 0.8f))
             Text("¥ ${Money.format(expenseTotal(rows))}", style = MaterialTheme.typography.headlineLarge)
-            HorizontalDivider(color = Color.White.copy(alpha = 0.18f), modifier = Modifier.padding(vertical = 4.dp))
+            HorizontalDivider(color = OnSummaryColor.copy(alpha = 0.18f), modifier = Modifier.padding(vertical = 4.dp))
             if (showIncome) Text("收入 ¥ ${Money.format(rows.filter { it.entry.kind == "income" }.sumOf { it.entry.rmbMinor })}")
             if (statistics) {
                 Text("收支差额 ¥ ${Money.format(incomeExpense(rows).net)}")
@@ -437,10 +445,11 @@ fun ErrorText(text: String) {
 @Composable
 fun ChoiceField(label: String, value: String, choices: List<Pair<String, String>>, enabled: Boolean = true, choose: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val prepareSelection = rememberPrepareSelection()
     Column {
         Text(label, style = MaterialTheme.typography.labelMedium)
         Box {
-            OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = MaterialTheme.shapes.small) {
+            OutlinedButton(onClick = { prepareSelection(); open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = MaterialTheme.shapes.small) {
                 Text(value, modifier = Modifier.weight(1f)); Text("▾")
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 320.dp)) {

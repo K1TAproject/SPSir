@@ -11,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -19,6 +21,15 @@ val entryDraftSaver = listSaver<EntryDraft, String>(
     save = { listOf(it.id, it.kind, it.amount, it.currency, it.rmb, it.categoryId, it.eventId.orEmpty(), it.date, it.note) },
     restore = { EntryDraft(it[0], it[1], it[2], it[3], it[4], it[5], it[6].ifEmpty { null }, it[7], it[8]) },
 )
+
+// Release text focus before another window takes focus, so closing a picker
+// cannot reopen the keyboard over the form's action buttons.
+@Composable
+fun rememberPrepareSelection(): () -> Unit {
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    return { focus.clearFocus(force = true); keyboard?.hide() }
+}
 
 // Shared by the existing forms so cancel, outside taps and system back agree.
 @Composable
@@ -62,6 +73,7 @@ fun EntryEditor(initial: EntryDraft, editing: Boolean, state: LedgerState, dismi
         modifier = Modifier.systemBarsPadding().imePadding().fillMaxWidth().padding(horizontal = 16.dp),
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         text = {
+            val prepareSelection = rememberPrepareSelection()
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (archived) Text("事件已归档，请先取消归档")
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -83,7 +95,7 @@ fun EntryEditor(initial: EntryDraft, editing: Boolean, state: LedgerState, dismi
                         .map { it.id to it.name }, canEdit) { categoryId = it }
                 }
                 if (kind == "expense") {
-                    OutlinedButton(enabled = canEdit, onClick = { selectingCategory = true }, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(enabled = canEdit, onClick = { prepareSelection(); selectingCategory = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("分类：${state.categories.find { it.id == category?.parentId }?.name.orEmpty()} / ${category?.name ?: "请选择"}")
                     }
                     if (recent.isNotEmpty()) {

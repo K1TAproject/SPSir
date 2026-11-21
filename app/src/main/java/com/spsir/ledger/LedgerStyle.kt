@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
@@ -17,17 +18,38 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-val ExpenseColor = Color(0xFFAD5938)
+val ExpenseColor: Color
+    @Composable get() = MaterialTheme.colorScheme.tertiary
+
+val SummaryColor: Color
+    @Composable get() = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.primary
+
+val OnSummaryColor: Color
+    @Composable get() = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onPrimary
 
 @Composable
-fun LedgerTheme(content: @Composable () -> Unit) {
+fun LedgerTheme(dark: Boolean = false, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = lightColorScheme(
+        colorScheme = if (dark) darkColorScheme(
+            primary = Color(0xFFA5C9B9), onPrimary = Color(0xFF10291F),
+            primaryContainer = Color(0xFF20372E), onPrimaryContainer = Color(0xFFE1EFE7),
+            secondary = Color(0xFFADBEB5), onSecondary = Color(0xFF1B2A23),
+            secondaryContainer = Color(0xFF26332D), onSecondaryContainer = Color(0xFFD9E7DE),
+            tertiary = Color(0xFFD7AD97), onTertiary = Color(0xFF38261D),
+            background = Color(0xFF080A09), onBackground = Color(0xFFE4E9E5),
+            surface = Color(0xFF111513), onSurface = Color(0xFFE4E9E5),
+            surfaceVariant = Color(0xFF242B27), onSurfaceVariant = Color(0xFFA9B4AC),
+            surfaceContainerLowest = Color(0xFF080A09), surfaceContainerLow = Color(0xFF111513),
+            surfaceContainer = Color(0xFF181E1A), surfaceContainerHigh = Color(0xFF202722),
+            surfaceContainerHighest = Color(0xFF2A322C),
+            outline = Color(0xFF758178), outlineVariant = Color(0xFF364139),
+            error = Color(0xFFF0B4AD), onError = Color(0xFF561E1A),
+        ) else lightColorScheme(
             primary = Color(0xFF28594C), onPrimary = Color.White,
             primaryContainer = Color(0xFFDCEBE3), onPrimaryContainer = Color(0xFF183C32),
             secondary = Color(0xFF59695E), onSecondary = Color.White,
             secondaryContainer = Color(0xFFE6EDE5), onSecondaryContainer = Color(0xFF284538),
-            tertiary = ExpenseColor,
+            tertiary = Color(0xFFAD5938),
             background = Color(0xFFF6F5F0), onBackground = Color(0xFF24352F),
             surface = Color(0xFFFFFEFA), onSurface = Color(0xFF24352F),
             surfaceVariant = Color(0xFFEBEEE7), onSurfaceVariant = Color(0xFF66736B),
