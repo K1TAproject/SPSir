@@ -1,4 +1,6 @@
-<inset xmlns:android="http://schemas.android.com/apk/res/android"
-    android:inset="16.6667%">
-    <bitmap android:src="@drawable/app_icon_art" android:gravity="fill" android:filter="true" />
-</inset>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFF6E5" android:fillType="evenOdd"
+        android:pathData="M32 68.5v-28A7.5 7.5 0 0 1 39.5 33h29a7.5 7.5 0 0 1 7.5 7.5v28q0 1.2-1 2L70.3 75q-1.4 1.3-2.8 0l-4.7-4.5q-1.4-1.3-2.8 0L55.4 75q-1.4 1.3-2.8 0L48 70.5q-1.4-1.3-2.8 0L40.5 75q-1.4 1.3-2.8 0L33 70.5q-1-.8-1-2ZM42 44.5a2.5 2.5 0 0 0 0 5h12a2.5 2.5 0 0 0 0-5ZM42 56a2.5 2.5 0 0 0 0 5h24a2.5 2.5 0 0 0 0-5ZM60 47a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0Z" />
+</vector>

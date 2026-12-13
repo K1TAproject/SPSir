@@ -1,21 +1,15 @@
 package com.spsir.ledger
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 
 val entryDraftSaver = listSaver<EntryDraft, String>(
     save = { listOf(it.id, it.kind, it.amount, it.currency, it.rmb, it.categoryId, it.eventId.orEmpty(), it.date, it.note) },
@@ -67,57 +61,49 @@ fun EntryEditor(initial: EntryDraft, editing: Boolean, state: LedgerState, dismi
 
     val draft = EntryDraft(id, kind, amount, currency, rmb, categoryId, eventId, date, note)
     val requestClose = rememberDiscardChanges(draft != baseline, state.saving, dismiss)
-    AlertDialog(
-        onDismissRequest = requestClose,
-        title = { Text(if (editing) "编辑记录" else "记一笔") },
-        modifier = Modifier.systemBarsPadding().imePadding().fillMaxWidth().padding(horizontal = 16.dp),
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-        text = {
-            val prepareSelection = rememberPrepareSelection()
-            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (archived) Text("事件已归档，请先取消归档")
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    listOf("expense" to "支出", "income" to "收入").forEach { (key, label) ->
-                        FilterChip(selected = kind == key, enabled = canEdit, onClick = {
-                            if (kind == key) return@FilterChip
-                            kind = key; categoryId = if (key == "income") "income" else defaultCategory
-                            if (key == "income") eventId = null
-                        }, label = { Text(label) })
-                    }
-                }
-                OutlinedTextField(amount, { amount = it }, label = { Text(if (currency == "CNY") "金额（人民币）" else "原币金额（$currency）") }, modifier = Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.headlineSmall, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, enabled = canEdit)
-                ChoiceField("币种", "$currency · ${MoneyCurrency.valueOf(currency).label}", MoneyCurrency.entries.map { it.name to "${it.name} · ${it.label}" }, canEdit) { currency = it }
-                if (currency != "CNY") {
-                    OutlinedTextField(rmb, { rmb = it }, label = { Text("人民币金额") }, modifier = Modifier.fillMaxWidth(), textStyle = MaterialTheme.typography.headlineSmall, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, enabled = canEdit)
-                }
-                if (kind == "income") {
-                    ChoiceField("收入分类", category?.name ?: "请选择", state.categories.filter { it.kind == "income" }
-                        .map { it.id to it.name }, canEdit) { categoryId = it }
-                }
-                if (kind == "expense") {
-                    OutlinedButton(enabled = canEdit, onClick = { prepareSelection(); selectingCategory = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("分类：${state.categories.find { it.id == category?.parentId }?.name.orEmpty()} / ${category?.name ?: "请选择"}")
-                    }
-                    if (recent.isNotEmpty()) {
-                        Text("最近使用", style = MaterialTheme.typography.labelMedium)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(recent) { c ->
-                            FilterChip(selected = categoryId == c.id, enabled = canEdit, onClick = { categoryId = c.id }, label = { Text(c.name) })
-                        } }
-                    }
-                    ChoiceField("关联事件", state.events.find { it.id == eventId }?.name ?: "无事件", listOf("" to "无事件") + state.events.filter { e -> !e.archived && (!editing || state.publicEvents.none { it.event.eventId == e.id }) }.map { it.id to it.name }, canEdit) {
-                        if (state.publicEvents.any { b -> b.event.eventId == it }) openPublic(EntryDraft(id, kind, amount, currency, rmb, categoryId, it, date, note))
-                        else eventId = it.ifEmpty { null }
-                    }
-                }
-                LedgerDateField("记账日期", date, canEdit) { date = it }
-                OutlinedTextField(note, { note = it }, label = { Text("备注（可选）") }, maxLines = 3, enabled = canEdit)
-                state.error?.let { ErrorText(it) }
-                if (editing && !archived) TextButton(enabled = canEdit, onClick = { confirmDelete = true }) { Text("删除这笔记录", color = MaterialTheme.colorScheme.error) }
+    EditPage(if (editing) "编辑记录" else "记一笔", requestClose, canEdit, state.saving,
+        error = state.error, save = { save(draft) }, saveText = if (editing) "保存" else if (kind == "income") "保存收入" else "保存支出") {
+        val prepareSelection = rememberPrepareSelection()
+        if (archived) Text("事件已归档，请先取消归档")
+        LedgerTabs(listOf("支出", "收入"), if (kind == "expense") 0 else 1, canEdit) { index ->
+            val key = if (index == 0) "expense" else "income"
+            if (key != kind) {
+                kind = key
+                categoryId = if (key == "income") "income" else defaultCategory
+                if (key == "income") eventId = null
             }
-        },
-        confirmButton = { Button(enabled = canEdit, onClick = { save(EntryDraft(id, kind, amount, currency, rmb, categoryId, eventId, date, note)) }) { Text(if (state.saving) "保存中…" else "保存") } },
-        dismissButton = { TextButton(enabled = !state.saving, onClick = requestClose) { Text("取消") } },
-    )
+        }
+        AmountFields(amount, currency, rmb, canEdit, false, !editing && amount.isEmpty(),
+            { amount = it }, { currency = it }, { rmb = it })
+        if (kind == "income") {
+            ChoiceField("收入分类", category?.name ?: "请选择", state.categories.filter { it.kind == "income" }
+                .map { it.id to it.name }, canEdit) { categoryId = it }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(if (recent.isEmpty()) "支出分类" else "常用分类", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton(enabled = canEdit, onClick = { prepareSelection(); selectingCategory = true }) { Text("全部分类 ›") }
+            }
+            if (recent.isNotEmpty()) CommonCategories(recent, categoryId, canEdit) { categoryId = it }
+            if (recent.none { it.id == categoryId }) {
+                val parent = state.categories.find { it.id == category?.parentId }
+                FieldRow("分类", if (category == null) "请选择" else "${parent?.name} / ${category.name}",
+                    canEdit, Modifier.testTag("entry-category"), categoryId) { prepareSelection(); selectingCategory = true }
+            }
+        }
+        LedgerDateField("记账日期", date, canEdit) { date = it }
+        if (kind == "expense") {
+            ChoiceField("关联事件", state.events.find { it.id == eventId }?.name ?: "无事件", listOf("" to "无事件") +
+                state.events.filter { e -> !e.archived && (!editing || state.publicEvents.none { it.event.eventId == e.id }) }
+                    .map { it.id to it.name }, canEdit) {
+                if (state.publicEvents.any { b -> b.event.eventId == it }) openPublic(draft.copy(eventId = it))
+                else eventId = it.ifEmpty { null }
+            }
+        }
+        NoteField(note, canEdit) { note = it }
+        if (editing && !archived) TextButton(enabled = canEdit, onClick = { confirmDelete = true }) {
+            Text("删除这笔记录", color = MaterialTheme.colorScheme.error)
+        }
+    }
     if (selectingCategory) CategoryPicker(state, categoryId, if (editing) initial.categoryId else null,
         { selectingCategory = false }, { categoryId = it })
     if (confirmDelete) AlertDialog(
@@ -128,4 +114,3 @@ fun EntryEditor(initial: EntryDraft, editing: Boolean, state: LedgerState, dismi
         dismissButton = { TextButton(enabled = canEdit, onClick = { confirmDelete = false }) { Text("保留") } },
     )
 }
-

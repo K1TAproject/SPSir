@@ -7,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -15,10 +16,10 @@ import androidx.compose.ui.unit.dp
 fun UpdateTools(state: UpdateState, automatic: (Boolean) -> Unit, check: () -> Unit) {
     val context = LocalContext.current
     val version = remember { installedVersion(context).second }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HorizontalDivider()
-        Text("版本更新", style = MaterialTheme.typography.titleLarge)
-        Text("SPSir $version")
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    FieldRow("版本更新", if (expanded) "收起" else "SPSir $version", true) { expanded = !expanded }
+    if (expanded) Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("SPSir $version", style = MaterialTheme.typography.titleMedium)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("启动时检查更新", Modifier.weight(1f).padding(top = 12.dp))
             Switch(state.automatic, automatic)

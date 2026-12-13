@@ -15,9 +15,10 @@ import androidx.compose.ui.window.DialogProperties
 
 @Composable
 fun StatisticsScopeControl(scope: StatisticsScope, events: List<LedgerEvent>, enabled: Boolean = true, open: () -> Unit) {
-    Column {
-        TextButton(onClick = open, enabled = enabled, modifier = Modifier.testTag("statistics-scope")) { Text("统计范围") }
+    TextButton(onClick = open, enabled = enabled, modifier = Modifier.testTag("statistics-scope")) {
+        if (scope.mode == "all") Text("统计范围 · ", style = MaterialTheme.typography.bodySmall)
         Text(scope.label(events), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("scope-label"))
+        LedgerIcon("down", 16.dp)
     }
 }
 

@@ -21,7 +21,7 @@ class DailyUseUiTest {
 
     @Test fun searchCrossesMonthsAndClearsBackToMonthlyList() {
         compose.setContent { LedgerTheme { LedgerScreen(sample()) } }
-        compose.onNodeWithText("搜索与筛选").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("搜索与筛选").performClick()
         compose.onNodeWithText("备注关键词").performTextInput("胶卷")
         capture("01-search-form")
         compose.onNodeWithText("查找", substring = false).performClick()
@@ -42,17 +42,17 @@ class DailyUseUiTest {
         compose.setContent { LedgerTheme { LedgerScreen(sample().copy(rows = listOf(original), hiddenCategories = setOf("photo")),
             onSave = { draft, done -> saved = draft; done() }) } }
         compose.onNodeWithText("胶卷购买", substring = false).performScrollTo().performClick()
-        compose.onNodeWithText("分类：摄影 / 胶卷购买").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("摄影 / 胶卷购买").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("date-记账日期").performScrollTo().performClick()
         capture("03-calendar")
         compose.onNodeWithText("今天", substring = false).performClick()
-        compose.onNodeWithText("保存", substring = false).performClick()
+        compose.onNodeWithTag("save-entry").performClick()
         compose.runOnIdle { assertEquals("photo.film", saved!!.categoryId); assertEquals(today, saved!!.date) }
         compose.onNodeWithText("＋ 记一笔").performClick()
-        compose.onNodeWithText("分类：饮食 / 早餐").performScrollTo().performClick()
+        compose.onNodeWithText("饮食 / 早餐").performScrollTo().performClick()
         compose.onNodeWithText("摄影", substring = false).assertDoesNotExist()
         compose.onNodeWithText("午餐", substring = false).performClick()
-        compose.onNodeWithText("分类：饮食 / 午餐").assertIsDisplayed()
+        compose.onNodeWithText("饮食 / 午餐").assertIsDisplayed()
     }
 
     @Test fun managementHidesAndRestoresChoicesAndRecentCategoryIsDirectlySelectable() {
@@ -62,20 +62,22 @@ class DailyUseUiTest {
                 state = state.copy(hiddenCategories = if (hidden) state.hiddenCategories + id else state.hiddenCategories - id)
             }) }
         }
-        compose.onNodeWithText("工具", substring = false).performClick()
+        compose.onNodeWithContentDescription("工具").performClick()
+        compose.onNodeWithText("分类显示").performClick()
         compose.onNodeWithTag("visible-food").performScrollTo().performClick().assertIsOff()
         capture("04-category-manager")
         compose.onNodeWithTag("visible-food").performClick().assertIsOn()
-        compose.onNodeWithText("返回", substring = false).performClick()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText("＋ 记一笔").performClick()
         compose.onNodeWithText("金额（人民币）").performTextInput("65.50")
-        compose.onNodeWithText("最近使用", substring = false).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("常用分类", substring = false).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("胶卷购买", substring = false).performClick()
-        compose.onNodeWithText("分类：摄影 / 胶卷购买").assertIsDisplayed()
+        compose.onNodeWithText("胶卷购买").assertIsSelected()
         capture("05-recent-category")
-        compose.onNodeWithText("分类：摄影 / 胶卷购买").performClick()
+        compose.onNodeWithText("全部分类 ›").performClick()
         compose.onNodeWithTag("choose-photo.care").performScrollTo().performClick()
-        compose.onNodeWithText("分类：摄影 / 保养维修").assertIsDisplayed()
+        compose.onNodeWithText("摄影 / 保养维修").assertIsDisplayed()
     }
 
     private fun capture(name: String) {

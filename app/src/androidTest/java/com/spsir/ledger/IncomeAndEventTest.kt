@@ -25,7 +25,7 @@ class IncomeAndEventTest {
         compose.onNodeWithText("家教费", substring = false).performClick()
         restore.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("家教费").assertExists()
-        compose.onNodeWithText("保存", substring = false).performClick()
+        compose.onNodeWithTag("save-entry").performClick()
         compose.runOnIdle { assertEquals("income.tutoring", saved!!.categoryId) }
     }
 
@@ -50,6 +50,47 @@ class IncomeAndEventTest {
                 val json = JSONObject(BackupJson.encode(legacy)).put("version", version)
                 assertEquals(legacy, BackupJson.decode(json.toString()))
             }
+        } finally { db.close(); context.deleteDatabase(name) }
+    }
+
+    @Test fun newTransportAndRefundCategoriesAreSelectable() {
+        var saved: EntryDraft? = null
+        compose.setContent { LedgerTheme(dark = true) { EntryEditor(EntryDraft(categoryId = "transport.bus", amount = "30"),
+            false, LedgerState(loading = false, categories = presetCategories()), {}, { saved = it }, {}, {}) } }
+        compose.onNodeWithText("交通 / 公车").performScrollTo().performClick()
+        compose.onNodeWithTag("choose-transport.airport_bus").performScrollTo().performClick()
+        compose.onNodeWithTag("save-entry").performClick()
+        compose.runOnIdle { assertEquals("transport.airport_bus", saved!!.categoryId) }
+        compose.onNodeWithText("交通 / 机场巴士").performScrollTo().performClick()
+        compose.onNodeWithTag("choose-transport.shared_ebike").performScrollTo().performClick()
+        compose.onNodeWithTag("save-entry").performClick()
+        compose.runOnIdle { assertEquals("transport.shared_ebike", saved!!.categoryId) }
+        compose.onNodeWithText("收入", substring = false).performScrollTo().performClick()
+        compose.onAllNodesWithText("收入", substring = false).onLast().performScrollTo().performClick()
+        compose.onNodeWithText("退款", substring = false).performScrollTo().performClick()
+        compose.onNodeWithTag("save-entry").performClick()
+        compose.runOnIdle { assertEquals("income.refund", saved!!.categoryId); assertEquals("income", saved!!.kind) }
+    }
+
+    @Test fun newPresetsKeepOldEntriesAndRoundTripInBackup() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val name = "presets-049-${UUID.randomUUID()}"
+        val db = LedgerDatabase.open(context, name)
+        val added = setOf("transport.airport_bus", "transport.shared_ebike", "income.refund")
+        try {
+            db.dao().seed(presetCategories().filterNot { it.id in added })
+            val repo = LedgerRepository(db.dao())
+            repo.save(EntryDraft(id = "old", categoryId = "transport.bus", amount = "2"))
+            val old = db.dao().entry("old")!!
+            db.dao().seed(presetCategories())
+            db.dao().seed(presetCategories())
+            assertEquals(old, db.dao().entry("old"))
+            added.forEach { id -> repo.save(EntryDraft(id = id, kind = if (id.startsWith("income")) "income" else "expense", categoryId = id, amount = "10")) }
+            val entries = listOf(old) + added.map { db.dao().entry(it)!! }
+            assertEquals(2200L, entries.filter { it.kind == "expense" }.sumOf { it.rmbMinor })
+            assertEquals(1000L, entries.filter { it.kind == "income" }.sumOf { it.rmbMinor })
+            val data = LedgerBackup("2026-11-26T00:00:00Z", presetCategories(), emptyList(), entries, emptyList())
+            assertEquals(data, BackupJson.decode(BackupJson.encode(data)))
         } finally { db.close(); context.deleteDatabase(name) }
     }
 

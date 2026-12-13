@@ -17,15 +17,15 @@ class ReliabilityUiTest {
     @Test fun dirtyEntryRequiresConfirmationAndDiscardStartsFresh() {
         compose.setContent { LedgerTheme { LedgerScreen(state()) } }
         compose.onNodeWithText("＋ 记一笔").performClick()
-        compose.onNodeWithText("取消", substring = false).performClick()
+        compose.onNodeWithContentDescription("取消").performClick()
         compose.onNodeWithText("放弃修改？").assertDoesNotExist()
         compose.onNodeWithText("＋ 记一笔").performClick()
         compose.onNodeWithText("金额（人民币）").performTextInput("12.34")
-        compose.onNodeWithText("取消", substring = false).performClick()
+        compose.onNodeWithContentDescription("取消").performClick()
         compose.onNodeWithText("放弃修改？").assertIsDisplayed()
         compose.onNodeWithText("继续编辑").performClick()
         compose.onNodeWithText("12.34").assertExists()
-        compose.onNodeWithText("取消", substring = false).performClick()
+        compose.onNodeWithContentDescription("取消").performClick()
         compose.onNodeWithText("放弃修改", substring = false).performClick()
         compose.onNodeWithText("＋ 记一笔").performClick()
         compose.onNodeWithText("12.34").assertDoesNotExist()
@@ -39,13 +39,13 @@ class ReliabilityUiTest {
         }
         compose.onNodeWithText("事件", substring = false).performClick()
         compose.onNodeWithText("旅行", substring = false).performClick()
-        compose.onNodeWithText("工具", substring = false).performClick()
+        compose.onNodeWithContentDescription("工具").performClick()
         compose.runOnIdle { back.onBackPressed() }
         compose.onNodeWithText("旅行", substring = false).assertExists()
         compose.runOnIdle { back.onBackPressed() }
         compose.onNodeWithText("＋ 新建事件").assertExists()
         compose.runOnIdle { back.onBackPressed() }
-        compose.onNodeWithText("搜索与筛选").assertExists()
+        compose.onNodeWithContentDescription("搜索与筛选").assertExists()
     }
 
     @Test fun publicDraftSurvivesRestorationWhileDatabaseLoads() {
@@ -65,9 +65,9 @@ class ReliabilityUiTest {
         compose.runOnIdle { data = ready }
         compose.onNodeWithText("90").assertExists()
         compose.onNodeWithTag("participant-a").assertIsOff()
-        compose.onNodeWithText("取消", substring = false).performClick()
+        compose.onNodeWithContentDescription("取消").performClick()
         compose.onNodeWithText("继续编辑").performClick()
-        compose.onNodeWithText("保存", substring = false).performClick()
+        compose.onNodeWithTag("save-entry").performClick()
         compose.runOnIdle { assertEquals("90", saved!!.entry.amount); assertEquals(setOf("me"), saved!!.participants) }
     }
 
@@ -80,7 +80,7 @@ class ReliabilityUiTest {
         compose.onNodeWithText("金额（人民币）").performTextInput("8.50")
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("8.50").assertExists()
-        compose.onNodeWithText("保存", substring = false).performClick()
+        compose.onNodeWithTag("save-entry").performClick()
         compose.runOnIdle { assertEquals("8.50", saved!!.amount); assertEquals(1, count) }
     }
 }

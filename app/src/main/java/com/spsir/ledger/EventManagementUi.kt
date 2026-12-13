@@ -1,9 +1,7 @@
 package com.spsir.ledger
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
@@ -11,7 +9,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 
 val transferDraftSaver = listSaver<TransferDraft, String>(
     save = { listOf(it.id, it.eventId, it.fromId, it.toId, it.amount, it.date, it.note) },
@@ -31,28 +28,22 @@ fun TransferEditor(initial: TransferDraft, editing: Boolean, bundle: PublicBundl
     val limit = bundle.transferLimit(draft.id, draft.fromId, draft.toId)
     val archived = state.events.find { it.id == draft.eventId }?.archived == true
     val enabled = !state.saving && !archived
-    AlertDialog(onDismissRequest = closeForm, title = { Text(if (editing) "编辑转账" else "记录转账") },
-        modifier = Modifier.systemBarsPadding().imePadding().fillMaxWidth().padding(horizontal = 16.dp),
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-        text = { Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (archived) Text("事件已归档，请先取消归档")
-            ChoiceField("转出人", choices.find { it.first == draft.fromId }?.second.orEmpty(), choices, enabled) { draft = draft.copy(fromId = it); error = null }
-            ChoiceField("收款人", choices.find { it.first == draft.toId }?.second.orEmpty(), choices, enabled) { draft = draft.copy(toId = it); error = null }
-            OutlinedTextField(draft.amount, { draft = draft.copy(amount = it); error = null }, label = { Text("转账金额（人民币）") }, singleLine = true, enabled = enabled, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-            Text("当前可结算 ¥ ${Money.format(limit)}", style = MaterialTheme.typography.bodySmall)
-            LedgerDateField("转账日期", draft.date, enabled) { draft = draft.copy(date = it) }
-            OutlinedTextField(draft.note, { draft = draft.copy(note = it) }, label = { Text("备注（可选）") }, maxLines = 3, enabled = enabled)
-            (error ?: state.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (editing) TextButton(enabled = enabled, onClick = { confirmDelete = true }) { Text("删除转账", color = MaterialTheme.colorScheme.error) }
-        } },
-        confirmButton = { Button(enabled = enabled, onClick = {
-            try {
-                val amount = Money.parse(draft.amount)
-                validateTransfer(EventTransfer(draft.id, draft.eventId, draft.fromId, draft.toId, amount, draft.date, draft.note), bundle)
-                if (amount > limit) confirmOver = true else save(draft, false)
-            } catch (e: IllegalArgumentException) { error = e.message }
-        }) { Text(if (state.saving) "保存中…" else "保存") } },
-        dismissButton = { TextButton(enabled = !state.saving, onClick = closeForm) { Text("取消") } })
+    EditPage(if (editing) "编辑转账" else "记录转账", closeForm, enabled, state.saving, error = error ?: state.error, save = {
+        try {
+            val amount = Money.parse(draft.amount)
+            validateTransfer(EventTransfer(draft.id, draft.eventId, draft.fromId, draft.toId, amount, draft.date, draft.note), bundle)
+            if (amount > limit) confirmOver = true else save(draft, false)
+        } catch (e: IllegalArgumentException) { error = e.message }
+    }) {
+        if (archived) Text("事件已归档，请先取消归档")
+        ChoiceField("转出人", choices.find { it.first == draft.fromId }?.second.orEmpty(), choices, enabled) { draft = draft.copy(fromId = it); error = null }
+        ChoiceField("收款人", choices.find { it.first == draft.toId }?.second.orEmpty(), choices, enabled) { draft = draft.copy(toId = it); error = null }
+        TextField(draft.amount, { draft = draft.copy(amount = it); error = null }, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), textStyle = MaterialTheme.typography.headlineSmall, label = { Text("转账金额（人民币）") }, singleLine = true, enabled = enabled, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+        Text("当前可结算 ¥ ${Money.format(limit)}", style = MaterialTheme.typography.bodySmall)
+        LedgerDateField("转账日期", draft.date, enabled) { draft = draft.copy(date = it) }
+        NoteField(draft.note, enabled) { draft = draft.copy(note = it) }
+        if (editing) TextButton(enabled = enabled, onClick = { confirmDelete = true }) { Text("删除转账", color = MaterialTheme.colorScheme.error) }
+    }
     if (confirmOver) AlertDialog(onDismissRequest = { if (!state.saving) confirmOver = false }, title = { Text("确认超额转账？") },
         text = { Text("超过当前可结算金额，保存后可能产生反向应收应付。") },
         confirmButton = { TextButton(enabled = enabled, onClick = { save(draft, true) }) { Text("确认保存") } },

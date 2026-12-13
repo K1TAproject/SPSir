@@ -199,7 +199,7 @@ fun presetCategories(): List<Category> = buildList {
         )),
         Triple("transport", "交通", listOf(
             "subway" to "地铁", "bus" to "公车", "taxi" to "打车", "rail" to "火车", "flight" to "飞机",
-            "coach" to "长途汽车", "bike" to "共享单车", "ferry" to "轮船渡轮", "rental" to "租车",
+            "coach" to "长途汽车", "airport_bus" to "机场巴士", "bike" to "共享单车", "shared_ebike" to "共享电车", "ferry" to "轮船渡轮", "rental" to "租车",
             "fuel" to "燃油", "charging" to "车辆充电", "parking" to "停车费", "toll" to "路桥费", "other" to "其他交通",
         )),
         Triple("photo", "摄影", listOf(
@@ -241,7 +241,7 @@ fun presetCategories(): List<Category> = buildList {
     add(Category("transport.transit", "公交地铁（原分类）", "transport", sortOrder = 398))
     add(Category("income", "收入", kind = "income", sortOrder = 2000))
     listOf("living" to "生活费", "tutoring" to "家教费", "cashback" to "返现",
-        "salary" to "工资奖金", "gift" to "红包礼金").forEachIndexed { index, (id, name) ->
+        "salary" to "工资奖金", "gift" to "红包礼金", "refund" to "退款").forEachIndexed { index, (id, name) ->
         add(Category("income.$id", name, kind = "income", sortOrder = 2001 + index))
     }
 }

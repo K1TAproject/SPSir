@@ -19,12 +19,11 @@ fun rememberDarkAppearance(preferences: SharedPreferences): MutableState<Boolean
 
 @Composable
 fun AppearanceSettings(dark: Boolean, change: (Boolean) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("外观设置", style = MaterialTheme.typography.titleLarge)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween) {
+    Column {
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("暗色主题", Modifier.weight(1f))
             Switch(dark, change, Modifier.testTag("dark-theme"))
         }
+        HorizontalDivider()
     }
 }

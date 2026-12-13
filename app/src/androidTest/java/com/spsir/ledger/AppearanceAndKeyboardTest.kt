@@ -45,11 +45,11 @@ class AppearanceAndKeyboardTest {
         amount.performClick().performTextInput("25")
         awaitKeyboard(true)
         capture(if (dark) "05-dark-keyboard" else "01-light-keyboard")
-        compose.onNodeWithText("分类：饮食 / 早餐").performScrollTo().performClick()
+        compose.onNodeWithText("饮食 / 早餐").performScrollTo().performClick()
         compose.onNodeWithTag("choose-food.lunch").performClick()
         awaitKeyboard(false)
         amount.assertIsNotFocused()
-        compose.onNodeWithText("保存", substring = false).assertIsDisplayed()
+        compose.onNodeWithTag("save-entry").assertIsDisplayed()
         amount.performScrollTo().performClick()
         awaitKeyboard(true)
         compose.onNodeWithTag("date-记账日期").performScrollTo().performClick()
@@ -57,15 +57,15 @@ class AppearanceAndKeyboardTest {
         compose.onNodeWithText("确定日期").performClick()
         awaitKeyboard(false)
         amount.assertIsNotFocused()
-        compose.onNodeWithText("保存", substring = false).assertIsDisplayed()
+        compose.onNodeWithTag("save-entry").assertIsDisplayed()
         amount.performScrollTo().performClick()
         awaitKeyboard(true)
-        compose.onNodeWithText("CNY · 人民币").performScrollTo().performClick()
+        compose.onNodeWithText("CNY").performScrollTo().performClick()
         compose.onAllNodesWithText("CNY · 人民币").onLast().performClick()
         awaitKeyboard(false)
         amount.assertIsNotFocused()
         capture(if (dark) "07-dark-editor-return" else "03-light-editor-return")
-        compose.onNodeWithText("保存", substring = false).assertIsDisplayed().performClick()
+        compose.onNodeWithTag("save-entry").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("25", saved!!.amount); assertEquals("food.lunch", saved!!.categoryId) }
     }
 
@@ -82,13 +82,13 @@ class AppearanceAndKeyboardTest {
                 LedgerScreen(state, backupTools = { AppearanceSettings(dark) { dark = it } })
             }
         } }
-        compose.onNodeWithText("工具", substring = false).performClick()
+        compose.onNodeWithContentDescription("工具").performClick()
         compose.onNodeWithTag("dark-theme").assertIsOff().performClick().assertIsOn()
         compose.runOnIdle { assertTrue(background < 0.01f); assertTrue(preferences.getBoolean("dark", false)); generation++ }
-        compose.onNodeWithText("工具", substring = false).performClick()
+        compose.onNodeWithContentDescription("工具").performClick()
         compose.onNodeWithTag("dark-theme").assertIsOn()
         capture("08-dark-settings")
-        compose.onNodeWithText("返回", substring = false).performClick()
+        compose.onNodeWithContentDescription("返回").performClick()
         capture("09-dark-ledger")
         compose.onNodeWithText("事件", substring = false).performClick()
         compose.onNodeWithText("北欧旅行", substring = false).assertIsDisplayed()
@@ -96,7 +96,7 @@ class AppearanceAndKeyboardTest {
         compose.onNodeWithText("统计", substring = false).performClick()
         compose.onNodeWithTag("stat-expense").performScrollTo().assertTextContains("¥ 25.00")
         capture("11-dark-statistics")
-        compose.onNodeWithText("工具", substring = false).performClick()
+        compose.onNodeWithContentDescription("工具").performClick()
         compose.onNodeWithTag("dark-theme").performScrollTo().performClick().assertIsOff()
         compose.runOnIdle { assertTrue(background > 0.8f); assertFalse(preferences.getBoolean("dark", true)) }
         preferences.edit().clear().commit()

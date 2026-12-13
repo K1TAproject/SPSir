@@ -97,9 +97,9 @@ class StatisticsTest {
         assertEquals(all.size, all.map { it.id }.toSet().size)
         val parents = all.filter { it.parentId == null && it.kind == "expense" }.map { it.id }.toSet()
         assertTrue(all.filter { it.parentId != null }.all { it.parentId in parents })
-        assertEquals(setOf("income", "income.living", "income.tutoring", "income.cashback", "income.salary", "income.gift"), all.filter { it.kind == "income" }.map { it.id }.toSet())
+        assertEquals(setOf("income", "income.living", "income.tutoring", "income.cashback", "income.salary", "income.gift", "income.refund"), all.filter { it.kind == "income" }.map { it.id }.toSet())
         val ids = all.map { it.id }
         assertTrue(ids.containsAll(listOf("food.late", "food.alcohol", "daily.stationery", "daily.tools", "daily.books",
-            "routine.bath", "routine.phone", "routine.data", "routine.delivery", "routine.subscription", "transport.subway", "transport.bus", "photo.processing")))
+            "routine.bath", "routine.phone", "routine.data", "routine.delivery", "routine.subscription", "transport.subway", "transport.bus", "transport.airport_bus", "transport.shared_ebike", "photo.processing")))
     }
 }

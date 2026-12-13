@@ -80,7 +80,7 @@ class TransferUiTest {
         compose.onNodeWithText("确认归档").performClick()
         compose.onNodeWithText("＋ 记开支").assertDoesNotExist()
         capture("02-archived-event")
-        compose.onNodeWithText("返回", substring = false).performClick()
+        compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText("旅行", substring = false).assertDoesNotExist()
         compose.onNodeWithText("已归档", substring = false).performClick()
         compose.onNodeWithText("旅行", substring = false).assertExists()
@@ -88,7 +88,7 @@ class TransferUiTest {
         scroll("私人备注")
         compose.onNodeWithText("私人备注", substring = false).performClick()
         compose.onNodeWithText("事件已归档，请先取消归档").assertExists()
-        compose.onNodeWithText("保存", substring = false).assertIsNotEnabled()
+        compose.onNodeWithTag("save-entry").assertIsNotEnabled()
         compose.onNodeWithText("删除公共开支", substring = false).assertDoesNotExist()
     }
 

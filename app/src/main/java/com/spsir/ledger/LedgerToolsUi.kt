@@ -13,7 +13,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -23,20 +22,22 @@ fun BackupTools(state: LedgerState, vm: LedgerViewModel) {
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let { uri -> vm.exportBackup(uri) } }
     val exportSafety = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let { uri -> vm.exportBackup(uri, true) } }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::inspectBackup) }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("本地备份与恢复", style = MaterialTheme.typography.titleLarge)
-        Button(enabled = !state.saving, onClick = { export.launch("SPSir-${LocalDate.now()}.json") }) { Text("导出完整备份") }
-        OutlinedButton(enabled = !state.saving, onClick = { restore.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }) { Text("选择备份恢复") }
-        HorizontalDivider()
-        Text("覆盖前副本", style = MaterialTheme.typography.titleMedium)
-        Text("仅保留最近一次副本，卸载后丢失。", style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(enabled = !state.saving, onClick = vm::inspectSafety) { Text("恢复副本") }
-        TextButton(enabled = !state.saving, onClick = { exportSafety.launch("SPSir-before-restore-${LocalDate.now()}.json") }) { Text("导出副本") }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column {
+        FieldRow("备份与恢复", if (expanded) "收起" else "JSON", !state.saving) { expanded = !expanded }
+        if (expanded) Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MainButton("导出完整备份", !state.saving, Modifier.fillMaxWidth()) { export.launch("SPSir-${LocalDate.now()}.json") }
+            FieldRow("选择备份恢复", "", !state.saving) { restore.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }
+            Text("覆盖前副本", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+            Text("仅保留最近一次副本，卸载后丢失。", style = MaterialTheme.typography.bodySmall)
+            FieldRow("导出副本", "", !state.saving) { exportSafety.launch("SPSir-before-restore-${LocalDate.now()}.json") }
+            FieldRow("恢复副本", "", !state.saving) { vm.inspectSafety() }
+        }
         if (state.saving) LinearProgressIndicator(Modifier.fillMaxWidth())
     }
     state.backupPreview?.let { backup ->
         AlertDialog(onDismissRequest = vm::dismissBackup, title = { Text("确认覆盖账本？") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("备份时间：${backup.exportedAt}\n${backup.entries.size} 笔流水 · ${backup.events.size} 个事件\n${backup.hidden.size} 个隐藏分类")
                 if (backup.publicEvents.isNotEmpty()) Text("${backup.publicEvents.size} 个公共事件 · ${backup.publicEvents.sumOf { it.expenses.size }} 笔公共开支 · ${backup.publicEvents.sumOf { it.transfers.size }} 笔转账")
                 if (backup.events.any { it.archived }) Text("${backup.events.count { it.archived }} 个已归档事件")
@@ -54,8 +55,9 @@ fun BackupTools(state: LedgerState, vm: LedgerViewModel) {
 fun LedgerDateField(label: String, value: String, enabled: Boolean = true, onChange: (String) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     val prepareSelection = rememberPrepareSelection()
-    OutlinedButton(onClick = { prepareSelection(); open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag("date-$label"), shape = MaterialTheme.shapes.small) {
-        Text("$label：${value.ifEmpty { "不限" }}")
+    FieldRow(label, value.ifEmpty { "不限" }, enabled, Modifier.testTag("date-$label"), "calendar") {
+        prepareSelection()
+        open = true
     }
     if (open) {
         val date = runCatching { LocalDate.parse(value) }.getOrDefault(LocalDate.now())
@@ -96,7 +98,6 @@ fun CategoryPicker(state: LedgerState, selected: String, original: String?, clos
 fun CategoryManager(state: LedgerState, setHidden: (String, Boolean) -> Unit) {
     val groups = state.categories.filter { it.kind == "expense" && it.parentId == null }
     var group by rememberSaveable { mutableStateOf(groups.firstOrNull()?.id.orEmpty()) }
-    Text("分类显示", style = MaterialTheme.typography.titleLarge)
     Text("隐藏不影响历史记录。", style = MaterialTheme.typography.bodyMedium)
     ChoiceField("管理大类", groups.find { it.id == group }?.name ?: "选择分类", groups.map { it.id to it.name }) { group = it }
     state.categories.filter { it.id == group || (it.parentId == group && it.id !in legacyCategoryIds) }.forEach { c ->
@@ -118,23 +119,46 @@ fun FilterDialog(initial: LedgerFilter, state: LedgerState, close: () -> Unit, a
     var category by rememberSaveable { mutableStateOf(initial.categoryId) }
     var event by rememberSaveable { mutableStateOf(initial.eventId) }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(onDismissRequest = close, title = { Text("查找全部流水") },
-        modifier = Modifier.systemBarsPadding().imePadding(), properties = DialogProperties(decorFitsSystemWindows = false), text = {
-        Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(query, { query = it }, label = { Text("备注关键词") }, singleLine = true)
-            LedgerDateField("起始日期", start) { start = it; error = null }
-            LedgerDateField("结束日期", end) { end = it; error = null }
-            TextButton(onClick = { start = ""; end = ""; error = null }) { Text("不限日期") }
-            ChoiceField("收支类型", mapOf("" to "全部", "expense" to "支出", "income" to "收入").getValue(kind), listOf("" to "全部", "expense" to "支出", "income" to "收入")) { kind = it; category = "" }
-            val categories = state.categories.filter { kind.isEmpty() || it.kind == kind }
-            ChoiceField("大类或细类", state.categories.find { it.id == category }?.name ?: "全部分类",
-                listOf("" to "全部分类") + categories.map { c -> c.id to (if (c.parentId == null) c.name else "${state.categories.find { it.id == c.parentId }?.name} / ${c.name}") }) { category = it }
-            ChoiceField("事件", if (event == "none") "无事件" else state.events.find { it.id == event }?.name ?: "全部事件",
-                listOf("" to "全部事件", "none" to "无事件") + state.events.map { it.id to it.name }) { event = it }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        }
-    }, confirmButton = { Button(onClick = {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    EditPage("查找全部流水", close, true, false, saveText = "查找", error = error, save = {
         if (start.isNotEmpty() && end.isNotEmpty() && start > end) error = "起始日期不能晚于结束日期"
         else { apply(LedgerFilter(query, start, end, kind, category, event)); close() }
-    }) { Text("查找") } }, dismissButton = { TextButton(onClick = close) { Text("取消") } })
+    }) {
+        val prepare = rememberPrepareSelection()
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("备注关键词") }, singleLine = true)
+        LedgerDateField("起始日期", start) { start = it; error = null }
+        LedgerDateField("结束日期", end) { end = it; error = null }
+        TextButton(onClick = { start = ""; end = ""; error = null }) { Text("不限日期") }
+        val kinds = listOf("" to "全部", "expense" to "支出", "income" to "收入")
+        ChoiceField("收支类型", kinds.first { it.first == kind }.second, kinds) { kind = it; category = "" }
+        FieldRow("大类或细类", state.categories.find { it.id == category }?.name ?: "全部分类", true) {
+            prepare(); picking = true
+        }
+        ChoiceField("事件", if (event == "none") "无事件" else state.events.find { it.id == event }?.name ?: "全部事件",
+            listOf("" to "全部事件", "none" to "无事件") + state.events.map { it.id to it.name }) { event = it }
+    }
+    if (picking) {
+        val categories = state.categories.filter { kind.isEmpty() || it.kind == kind }
+        val selected = categories.find { it.id == category }
+        var expanded by rememberSaveable { mutableStateOf(selected?.parentId ?: category) }
+        fun choose(id: String) { category = id; picking = false }
+        AlertDialog(onDismissRequest = { picking = false }, title = { Text("筛选分类") }, text = {
+            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                item { TextButton({ choose("") }) { Text("全部分类") } }
+                categories.filter { it.parentId == null }.forEach { group ->
+                    val children = categories.filter { it.parentId == group.id }
+                    item {
+                        if (children.isEmpty()) TextButton({ choose(group.id) }) { Text(group.name) }
+                        else FieldRow(group.name, if (expanded == group.id) "收起" else "", true, icon = group.id) {
+                            expanded = if (expanded == group.id) "" else group.id
+                        }
+                    }
+                    if (expanded == group.id && children.isNotEmpty()) {
+                        item { TextButton({ choose(group.id) }) { Text("全部${group.name}") } }
+                        items(children) { child -> TextButton({ choose(child.id) }) { Text(child.name) } }
+                    }
+                }
+            }
+        }, confirmButton = { TextButton({ picking = false }) { Text("取消") } })
+    }
 }

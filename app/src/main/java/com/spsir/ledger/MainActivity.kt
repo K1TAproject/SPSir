@@ -8,10 +8,13 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,12 +22,11 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -54,7 +56,6 @@ class MainActivity : ComponentActivity() {
                     saveMember = vm::saveMember, deleteMember = vm::deleteMember, renameEvent = vm::renameEvent, archiveEvent = vm::archiveEvent,
                     saveTransfer = vm::saveTransfer, deleteTransfer = vm::deleteTransfer, onScopeChange = vm::setStatisticsScope, backupTools = {
                         AppearanceSettings(dark) { dark = it }
-                        HorizontalDivider()
                         BackupTools(state, vm)
                         UpdateTools(updateState, updates::automatic) { updates.check(manual = true) }
                     })
@@ -85,6 +86,7 @@ fun LedgerScreen(
     deleteTransfer: (String, String, () -> Unit) -> Unit = { _, _, done -> done() },
     onScopeChange: (StatisticsScope) -> Unit = {},
 ) {
+    var categoryTools by rememberSaveable { mutableStateOf(false) }
     var scopeOpen by rememberSaveable { mutableStateOf(false) }
     val scope = state.statisticsScope
     var showArchived by rememberSaveable { mutableStateOf(false) }
@@ -98,9 +100,9 @@ fun LedgerScreen(
         mutableStateOf(TransferDraft(eventId = "", fromId = "", toId = ""))
     }
     var toolsOpen by rememberSaveable { mutableStateOf(false) }
-    var filtering by rememberSaveable { mutableStateOf(false) }
+    var searchActive by rememberSaveable { mutableStateOf(false) }
     var filterOpen by rememberSaveable { mutableStateOf(false) }
-    var filter by rememberSaveable(stateSaver = listSaver(
+    var criteria by rememberSaveable(stateSaver = listSaver(
         save = { listOf(it.query, it.start, it.end, it.kind, it.categoryId, it.eventId) },
         restore = { LedgerFilter(it[0], it[1], it[2], it[3], it[4], it[5]) },
     )) { mutableStateOf(LedgerFilter()) }
@@ -132,7 +134,12 @@ fun LedgerScreen(
     val event = state.events.find { it.id == selectedEvent }
     val listedEvents = state.events.filter { it.archived == showArchived }
     val monthRows = remember(state.rows, month) { state.rows.filter { it.entry.occurredOn.startsWith(month) } }
-    val displayRows = remember(state.rows, state.categories, filtering, filter, monthRows) { if (filtering) filterRows(state.rows, state.categories, filter) else monthRows }
+    // Read the filter and the rows in the same composition before the lazy list builds its items.
+    val filtering = searchActive
+    val filter = criteria
+    val displayRows = if (filtering) {
+        remember(state.rows, state.categories, filter) { filterRows(state.rows, state.categories, filter) }
+    } else monthRows
     val monthStatisticsRows = remember(monthRows, scope) { statisticsEventRows(monthRows, scope.mode, scope.eventId) }
     val displayStatisticsRows = remember(displayRows, scope) { statisticsEventRows(displayRows, scope.mode, scope.eventId) }
     val countedIds = remember(displayStatisticsRows) { displayStatisticsRows.map { it.entry.id }.toSet() }
@@ -144,10 +151,10 @@ fun LedgerScreen(
     BackHandler(enabled = toolsOpen || (tab == 1 && selectedEvent != null) || tab != 0 || filtering) {
         if (!state.saving) {
             when {
-                toolsOpen -> { toolsOpen = false; clearError() }
+                toolsOpen -> { if (categoryTools) categoryTools = false else toolsOpen = false; clearError() }
                 tab == 1 && selectedEvent != null -> selectedEvent = null
                 tab != 0 -> tab = 0
-                filtering -> { filtering = false; filter = LedgerFilter() }
+                filtering -> { searchActive = false; criteria = LedgerFilter() }
             }
         }
     }
@@ -162,14 +169,83 @@ fun LedgerScreen(
         editorOpen = true
     }
 
+    val sharedIds = remember(state.publicEvents) {
+        state.publicEvents.flatMap { event -> event.expenses.mapNotNull { it.expense.entryId } }.toSet()
+    }
+    val detail = tab == 1 && event != null && !toolsOpen
+    val ready = !state.loading && !state.saving
+    val listKey = when {
+        toolsOpen -> "tools-$categoryTools"
+        detail -> "event-$selectedEvent-$settlementTab"
+        else -> "other"
+    }
+    val monthlyList = rememberLazyListState()
+    val searchList = rememberLazyListState()
+    val statisticsList = rememberLazyListState()
+    val periodStates = rememberSaveableStateHolder()
+    val eventList = rememberLazyListState()
+    val listState = when {
+        !toolsOpen && tab == 0 -> if (filtering) searchList else monthlyList
+        !toolsOpen && tab == 2 -> statisticsList
+        !toolsOpen && tab == 1 && !detail -> eventList
+        else -> key(listKey) { rememberLazyListState() }
+    }
+    val navigation = rememberCoroutineScope()
+    fun beginTransfer(existing: EventTransfer?, suggestion: Settlement?) {
+        val members = publicBundle?.members?.sortedBy { it.position } ?: return
+        clearError()
+        transferEditing = existing != null
+        transferInitial = existing?.toDraft() ?: TransferDraft(eventId = publicBundle.event.eventId,
+            fromId = suggestion?.from ?: members.first().id, toId = suggestion?.to ?: members.getOrNull(1)?.id.orEmpty(),
+            amount = suggestion?.amount?.let { Money.format(it) }.orEmpty())
+        transferOpen = true
+    }
+
+    val wide = LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { 840.dp.roundToPx() }
+    val editingPane = wide && (editorOpen || publicEventId != null || transferOpen || creatingEvent || filterOpen || managingMembers)
+    val eventCatalog: LazyListScope.() -> Unit = {
+        item {
+            LedgerTabs(listOf("进行中", "已归档"), if (showArchived) 1 else 0) { showArchived = it == 1; selectedEvent = null }
+            TextButton(onClick = { clearError(); creatingEvent = true }, enabled = ready) { Text("＋ 新建事件") }
+        }
+        if (listedEvents.isEmpty()) item { EmptyText(if (showArchived) "暂无已归档事件" else "暂无事件") }
+        items(listedEvents, key = { it.id }) { item ->
+            val rows = rowsByEvent[item.id].orEmpty()
+            val shared = state.publicEvents.find { it.event.eventId == item.id }
+            val balances = publicBalances[item.id].orEmpty()
+            val total = if (shared != null) balances.fold(0L) { sum, b -> Math.addExact(sum, b.paid) } else expenseTotal(rows)
+            LedgerLine(if (shared == null) "ledger" else "person", item.name, "¥ ${Money.format(total)}",
+                modifier = if (item.id == selectedEvent) Modifier.background(MaterialTheme.colorScheme.primaryContainer) else Modifier,
+                detail = if (shared == null) "个人 · ${rows.size} 笔" else "公共 · ${shared.members.size} 人 · ${shared.expenses.size} 笔",
+                secondary = if (shared == null) null else "我 ¥ ${Money.format(balances.single { it.member.isSelf }.share)}") { selectedEvent = item.id }
+        }
+    }
+
     Scaffold(
+        modifier = Modifier.fillMaxWidth(if (editingPane) .48f else 1f),
         topBar = {
-            TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background), title = { Text(if (toolsOpen) "账本工具" else if (tab == 1 && event != null) event.name else listOf("SPSir", "事件", "消费结构")[tab]) },
-                navigationIcon = {
-                    if (toolsOpen) TextButton(enabled = !state.saving, onClick = { toolsOpen = false; clearError() }) { Text("返回") }
-                    else if (tab == 1 && event != null) TextButton(onClick = { selectedEvent = null }) { Text("返回") }
-                }, actions = {
-                    if (!toolsOpen && tab == 1 && event != null) Box {
+            TopAppBar(colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background), title = {
+                if (!toolsOpen && tab == 0 && !filtering) MonthTitle(month) { month = it; navigation.launch { monthlyList.scrollToItem(0) } }
+                else Text(when {
+                    toolsOpen -> if (categoryTools) "分类显示" else "账本工具"
+                    detail -> event.name
+                    tab == 0 -> "查找流水"
+                    tab == 1 -> "事件"
+                    else -> "统计"
+                }, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }, navigationIcon = {
+                if (toolsOpen || detail || (tab == 0 && filtering)) LedgerAction("back", "返回", !state.saving) {
+                    when {
+                        toolsOpen && categoryTools -> categoryTools = false
+                        toolsOpen -> toolsOpen = false
+                        detail -> selectedEvent = null
+                        else -> { searchActive = false; criteria = LedgerFilter() }
+                    }
+                    clearError()
+                }
+            }, actions = {
+                    if (!toolsOpen && tab == 0) LedgerAction("search", "搜索与筛选", ready) { filterOpen = true }
+                    if (detail) Box {
                         TextButton(enabled = !state.saving, onClick = { eventMenu = true }) { Text("更多") }
                         DropdownMenu(eventMenu, { eventMenu = false }) {
                             DropdownMenuItem(text = { Text("改名") }, onClick = { eventMenu = false; clearError(); renaming = true })
@@ -179,121 +255,110 @@ fun LedgerScreen(
                             })
                         }
                     }
-                    if (!toolsOpen) TextButton(enabled = !state.loading && !state.saving, onClick = { toolsOpen = true; clearError() }) { Text("工具") }
+                    if (!toolsOpen) LedgerAction("settings", "工具", ready) { toolsOpen = true; clearError() }
                 })
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                listOf("流水", "事件", "统计").forEachIndexed { index, title ->
-                    NavigationBarItem(selected = tab == index, enabled = !state.saving, onClick = { tab = index; toolsOpen = false },
-                        icon = { LedgerNavIcon(index) }, label = { Text(title) })
-                }
-            }
-        },
-        floatingActionButton = {
-            if (!toolsOpen && !state.loading && !state.saving && state.categories.isNotEmpty() && !(tab == 1 && event?.archived == true)) {
-                ExtendedFloatingActionButton(onClick = { startEntry() }, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) { Text(if (tab == 1 && publicBundle != null) "＋ 记开支" else "＋ 记一笔") }
-            }
-        },
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 110.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (!toolsOpen && tab == 1 && event?.archived == true) item { Text("已归档 · 取消归档后可编辑", style = MaterialTheme.typography.bodySmall) }
-            if (state.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            if (state.error != null && !editorOpen && !creatingEvent) item { ErrorText(state.error) }
-            state.message?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.primary) } }
-            if (toolsOpen) {
-                item { backupTools() }
-                item { HorizontalDivider() }
-                item { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { CategoryManager(state, setCategoryHidden) } }
-            }
-            if (!toolsOpen && tab == 0) {
-                item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = { month = YearMonth.parse(month).minusMonths(1).toString() }) { Text("上月") }
-                        Text(month, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 10.dp))
-                        TextButton(onClick = { month = YearMonth.parse(month).plusMonths(1).toString() }) { Text("下月") }
-                    }
-                }
-                item { StatisticsScopeControl(scope, state.events, !state.loading && !state.saving) { scopeOpen = true } }
-                item { TotalCard(monthStatisticsRows, "本月支出", statistics = true) }
-            }
-            if (!toolsOpen) when (tab) {
-                0 -> {
-                    item {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            TextButton(onClick = { filterOpen = true }) { Text("搜索与筛选") }
-                            if (filtering) TextButton(onClick = { filtering = false; filter = LedgerFilter() }) { Text("清除筛选") }
-                        }
-                    }
-                    if (filtering) {
-                        item { Text("筛选结果 · ${displayRows.size} 笔", style = MaterialTheme.typography.titleMedium) }
-                        item { Text(listOfNotNull(
-                            if (filter.start.isNotEmpty() || filter.end.isNotEmpty()) "${filter.start.ifEmpty { "不限" }} — ${filter.end.ifEmpty { "不限" }}" else null,
-                            filter.query.takeIf { it.isNotBlank() }?.let { "备注：$it" },
-                            if (filter.kind == "expense") "支出" else if (filter.kind == "income") "收入" else null,
-                            state.categories.find { it.id == filter.categoryId }?.name,
-                            if (filter.eventId == "none") "无事件" else state.events.find { it.id == filter.eventId }?.name,
-                        ).joinToString(" · ").ifEmpty { "全部流水" }, style = MaterialTheme.typography.bodySmall) }
-                        item { TotalCard(displayStatisticsRows, "筛选结果支出", statistics = true) }
-                        if (displayRows.isNotEmpty() && displayStatisticsRows.isEmpty()) item {
-                            Text("当前结果未计入统计，可调整统计范围。", style = MaterialTheme.typography.bodySmall)
-                        }
-                    } else item { Text("本月流水 · ${displayRows.size} 笔", style = MaterialTheme.typography.titleMedium) }
-                    if (displayRows.isEmpty()) item { EmptyText(if (filtering) "无匹配流水" else "本月暂无流水") }
-                    dailyRows.forEach { (date, rows) ->
-                        item(key = "date-$date") { Text("$date · ${if (scope.mode != "all") "当日统计" else if (filtering) "筛选内" else "当日"}支出 ¥ ${Money.format(expenseTotal(rows.filter { it.entry.id in countedIds }))}",
-                            style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("daily-$date")) }
-                        items(rows, key = { "entry-${it.entry.id}" }) { row -> EntryCard(row, row.entry.id !in countedIds) { startEntry(row) } }
-                    }
-                }
-                1 -> if (event == null) {
-                    item { OutlinedButton(onClick = { clearError(); creatingEvent = true }) { Text("＋ 新建事件") } }
-                    item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(!showArchived, { showArchived = false }, label = { Text("进行中") })
-                        FilterChip(showArchived, { showArchived = true }, label = { Text("已归档") })
-                    } }
-                    if (listedEvents.isEmpty()) item { EmptyText(if (showArchived) "暂无已归档事件" else "暂无事件") }
-                    items(listedEvents, key = { it.id }) { item ->
-                        val rows = rowsByEvent[item.id].orEmpty()
-                        val shared = state.publicEvents.find { it.event.eventId == item.id }
-                        val balances = publicBalances[item.id].orEmpty()
-                        OutlinedCard(onClick = { selectedEvent = item.id }, modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(item.name, style = MaterialTheme.typography.titleMedium)
-                                if (shared != null) Text("公共 · ${shared.members.size} 人")
-                                Text("${if (shared != null) "事件总额 " else ""}¥ ${Money.format(if (shared != null) balances.fold(0L) { sum, b -> Math.addExact(sum, b.paid) } else expenseTotal(rows))}", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
-                                if (shared != null) Text("我的支出 ¥ ${Money.format(balances.single { it.member.isSelf }.share)}")
-                                Text("${shared?.expenses?.size ?: rows.size} 笔支出 · ›", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val bar = if (wide && detail && !editingPane) {
+                Modifier.fillMaxWidth().wrapContentWidth(Alignment.End).fillMaxWidth(.62f)
+            } else Modifier
+            if (!toolsOpen) Column(bar.navigationBarsPadding()) {
+                when {
+                    detail && publicBundle != null && settlementTab -> {
+                        HorizontalDivider()
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton({ sharingBill = true }, Modifier.weight(1f).heightIn(min = 52.dp),
+                                shape = MaterialTheme.shapes.small) { Text("分享账单") }
+                            if (event?.archived == false) MainButton("记录转账", ready && publicBundle.members.size >= 2, Modifier.weight(1f)) {
+                                beginTransfer(null, null)
                             }
                         }
                     }
-                } else if (publicBundle != null) {
-                    publicEventContent(publicBundle, publicBalances.getValue(publicBundle.event.eventId), state, settlementTab,
-                        { settlementTab = it }, { clearError(); managingMembers = true },
-                        transfer = { existing, suggestion ->
-                            clearError(); transferEditing = existing != null
-                            val members = publicBundle.members.sortedBy { it.position }
-                            transferInitial = existing?.toDraft() ?: TransferDraft(eventId = event.id,
-                                fromId = suggestion?.from ?: members.first().id,
-                                toId = suggestion?.to ?: members.getOrNull(1)?.id.orEmpty(),
-                                amount = suggestion?.amount?.let { Money.format(it) }.orEmpty())
-                            transferOpen = true
-                        }, share = { sharingBill = true }) { startPublic(publicBundle, it) }
-                } else {
-                    item { TotalCard(eventRows, "事件累计支出", showIncome = false) }
-                    item { CategoryBreakdown(eventRows, state.categories, allowIncome = false) }
-                    item { Text("事件流水", style = MaterialTheme.typography.titleMedium) }
-                    if (eventRows.isEmpty()) item { EmptyText("暂无流水") }
-                    items(eventRows, key = { it.entry.id }) { row -> EntryCard(row) { startEntry(row) } }
+                    detail -> if (event?.archived == false) MainButton(if (publicBundle == null) "＋ 记一笔" else "＋ 记开支",
+                        ready, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) { startEntry() }
+                    else -> LedgerDock(tab, state.saving, if (!state.loading && state.categories.isNotEmpty()) "＋ 记一笔" else null,
+                        { tab = it }) { startEntry() }
                 }
-                2 -> {
-                    item { StatisticsPanel(state.rows, state.categories, scope) {
-                        StatisticsScopeControl(scope, state.events, !state.loading && !state.saving) { scopeOpen = true }
-                    } }
+            }
+        },
+    ) { padding ->
+        Row(Modifier.fillMaxSize().padding(padding), horizontalArrangement = Arrangement.Center) {
+            if (wide && detail && !editingPane) {
+                LazyColumn(state = eventList, modifier = Modifier.fillMaxWidth(.38f),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), content = eventCatalog)
+                VerticalDivider()
+            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxSize().testTag("ledger-list"),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+            ) {
+                if (!toolsOpen && tab == 1 && event?.archived == true) item { Text("已归档 · 取消归档后可编辑", style = MaterialTheme.typography.bodySmall) }
+                if (state.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                if (state.error != null && !editorOpen && !creatingEvent) item { ErrorText(state.error) }
+                state.message?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.primary) } }
+                if (toolsOpen) {
+                    if (categoryTools) item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { CategoryManager(state, setCategoryHidden) } }
+                    else {
+                        item { FieldRow("分类显示", "", !state.saving) { categoryTools = true } }
+                        item { backupTools() }
+                    }
+                }
+                if (!toolsOpen && !state.loading) when (tab) {
+                    0 -> {
+                        if (filtering) {
+                            item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("筛选结果 · ${displayRows.size} 笔", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                                TextButton(onClick = { searchActive = false; criteria = LedgerFilter() }) { Text("清除筛选") }
+                            } }
+                            item { Text(listOfNotNull(
+                                if (filter.start.isNotEmpty() || filter.end.isNotEmpty()) "${filter.start.ifEmpty { "不限" }} — ${filter.end.ifEmpty { "不限" }}" else null,
+                                filter.query.takeIf { it.isNotBlank() }?.let { "备注：$it" },
+                                if (filter.kind == "expense") "支出" else if (filter.kind == "income") "收入" else null,
+                                state.categories.find { it.id == filter.categoryId }?.name,
+                                if (filter.eventId == "none") "无事件" else state.events.find { it.id == filter.eventId }?.name,
+                            ).joinToString(" · ").ifEmpty { "全部流水" }, style = MaterialTheme.typography.bodySmall) }
+                        }
+                        item {
+                            AccountHeader(if (filtering) displayStatisticsRows else monthStatisticsRows, if (filtering) "筛选结果支出" else "本月支出") {
+                                StatisticsScopeControl(scope, state.events, ready) { scopeOpen = true }
+                            }
+                            if (!filtering && displayRows.size != displayStatisticsRows.size) Text("本月流水 · ${displayRows.size} 笔", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (filtering) {
+                            if (displayRows.isNotEmpty() && displayStatisticsRows.isEmpty()) item {
+                                Text("当前结果未计入统计，可调整统计范围。", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (displayRows.isEmpty()) item { EmptyText(if (filtering) "无匹配流水" else "本月暂无流水") }
+                        dailyRows.forEach { (date, rows) ->
+                            item(key = "date-$date") { DayHeading(date, "${if (scope.mode != "all") "当日统计" else if (filtering) "筛选内" else ""}支出 ¥ ${Money.format(expenseTotal(rows.filter { it.entry.id in countedIds }))}") }
+                            items(rows, key = { "entry-${it.entry.id}" }) { row -> EntryLine(row, row.entry.id in sharedIds, row.entry.id !in countedIds) { startEntry(row) } }
+                        }
+                        if (filtering) item {
+                            var expanded by rememberSaveable { mutableStateOf(false) }
+                            TextButton({ expanded = !expanded }) { Text("$month 月度汇总 ${if (expanded) "−" else "＋"}") }
+                            if (expanded) AccountHeader(monthStatisticsRows, "本月支出") {
+                                Text(scope.label(state.events), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    1 -> if (event == null) eventCatalog() else if (publicBundle != null) {
+                        publicEventContent(publicBundle, publicBalances.getValue(publicBundle.event.eventId), state, settlementTab,
+                            { settlementTab = it }, { clearError(); managingMembers = true }, ::beginTransfer) { startPublic(publicBundle, it) }
+                    } else {
+                        item { AccountHeader(eventRows, "事件累计支出") }
+                        item { CategoryBreakdown(eventRows, state.categories, allowIncome = false) }
+                        item { Text("事件流水", style = MaterialTheme.typography.titleMedium) }
+                        if (eventRows.isEmpty()) item { EmptyText("暂无流水") }
+                        items(eventRows, key = { it.entry.id }) { row -> EntryLine(row, dated = true) { startEntry(row) } }
+                    }
+                    2 -> {
+                        item { periodStates.SaveableStateProvider("statistics") { StatisticsPanel(state.rows, state.categories, scope) {
+                            StatisticsScopeControl(scope, state.events, !state.loading && !state.saving) { scopeOpen = true }
+                        } } }
+                    }
                 }
             }
         }
@@ -323,7 +388,11 @@ fun LedgerScreen(
             save = { draft, confirmed -> saveTransfer(draft, confirmed) { closeTransfer() } },
             delete = { deleteTransfer(transferInitial.eventId, transferInitial.id) { closeTransfer() } })
     }
-    if (filterOpen) FilterDialog(filter, state, { filterOpen = false }) { filter = it; filtering = true }
+    if (filterOpen) FilterDialog(filter, state, { filterOpen = false }) {
+        criteria = it
+        searchActive = true
+        navigation.launch { searchList.scrollToItem(0) }
+    }
     if (editorOpen && !state.loading) editorStates.SaveableStateProvider("entry") {
         val existing = state.rows.find { it.entry.id == editingId }?.entry
         EntryEditor(
@@ -356,84 +425,38 @@ fun LedgerScreen(
         val closeEvent = rememberDiscardChanges(name.isNotEmpty() || names.isNotEmpty() || memberName.isNotEmpty(), state.saving) {
             creatingEvent = false; clearError()
         }
-        AlertDialog(
-            onDismissRequest = closeEvent,
-            title = { Text("新建事件") },
-            modifier = Modifier.systemBarsPadding().imePadding().fillMaxWidth().padding(horizontal = 16.dp),
-            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-            text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(name, { name = it }, label = { Text("事件名称") }, singleLine = true, enabled = !state.saving)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(!shared, { shared = false }, enabled = !state.saving, label = { Text("个人事件") })
-                        FilterChip(shared, { shared = true }, enabled = !state.saving, label = { Text("公共事件") })
-                    }
-                    if (shared) {
-                        Text("本机记录，多人分摊", style = MaterialTheme.typography.bodySmall)
-                        Text("我")
-                        names.forEach { n -> TextButton(enabled = !state.saving, onClick = { names = names - n }) { Text("$n ×") } }
-                        OutlinedTextField(memberName, { memberName = it; memberError = null }, label = { Text("同行者昵称") }, enabled = !state.saving, singleLine = true)
-                        TextButton(enabled = !state.saving, onClick = {
-                            val n = memberName.trim()
-                            if (n.length !in 1..20 || n == "我" || n in names) memberError = "昵称须为 1～20 字且不能重复"
-                            else { names = names + n; memberName = ""; memberError = null }
-                        }) { Text("添加同行者") }
-                        memberError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    }
-                    state.error?.let { ErrorText(it) }
+        EditPage("新建事件", closeEvent, !state.saving, state.saving, saveText = "创建", error = state.error, save = {
+            if (shared) createPublic(name, names + listOfNotNull(memberName.trim().takeIf { it.isNotEmpty() })) { creatingEvent = false }
+            else onCreateEvent(name) { creatingEvent = false }
+        }) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("事件名称") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !state.saving)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!shared, { shared = false }, enabled = !state.saving, label = { Text("个人事件") })
+                    FilterChip(shared, { shared = true }, enabled = !state.saving, label = { Text("公共事件") })
                 }
-            },
-            confirmButton = { TextButton(enabled = !state.saving, onClick = {
-                if (shared) createPublic(name, names + listOfNotNull(memberName.trim().takeIf { it.isNotEmpty() })) { creatingEvent = false }
-                else onCreateEvent(name) { creatingEvent = false }
-            }) { Text("创建") } },
-            dismissButton = { TextButton(enabled = !state.saving, onClick = closeEvent) { Text("取消") } },
-        )
-    }
-}
-
-@Composable
-private fun TotalCard(rows: List<LedgerRow>, title: String, showIncome: Boolean = true, statistics: Boolean = false) {
-    Card(Modifier.fillMaxWidth().testTag("total-$title").semantics(mergeDescendants = true) {}, colors = CardDefaults.cardColors(containerColor = SummaryColor, contentColor = OnSummaryColor)) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.labelLarge, color = OnSummaryColor.copy(alpha = 0.8f))
-            Text("¥ ${Money.format(expenseTotal(rows))}", style = MaterialTheme.typography.headlineLarge)
-            HorizontalDivider(color = OnSummaryColor.copy(alpha = 0.18f), modifier = Modifier.padding(vertical = 4.dp))
-            if (showIncome) Text("收入 ¥ ${Money.format(rows.filter { it.entry.kind == "income" }.sumOf { it.entry.rmbMinor })}")
-            if (statistics) {
-                Text("收支差额 ¥ ${Money.format(incomeExpense(rows).net)}")
-                Text("计入统计 ${rows.size} 笔", style = MaterialTheme.typography.bodySmall)
+                if (shared) {
+                    Text("本机记录，多人分摊", style = MaterialTheme.typography.bodySmall)
+                    Text("我")
+                    names.forEach { n -> TextButton(enabled = !state.saving, onClick = { names = names - n }) { Text("$n ×") } }
+                    OutlinedTextField(memberName, { memberName = it; memberError = null }, label = { Text("同行者昵称") }, enabled = !state.saving, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    TextButton(enabled = !state.saving, onClick = {
+                        val n = memberName.trim()
+                        if (n.length !in 1..20 || n == "我" || n in names) memberError = "昵称须为 1～20 字且不能重复"
+                        else { names = names + n; memberName = ""; memberError = null }
+                    }) { Text("添加同行者") }
+                    memberError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
             }
-        }
-    }
-}
-
-@Composable
-private fun EntryCard(row: LedgerRow, excluded: Boolean = false, onClick: () -> Unit) {
-    val entry = row.entry
-    OutlinedCard(modifier = Modifier.fillMaxWidth().testTag("entry-${entry.id}"), onClick = onClick) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(row.categoryName, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Text("${if (entry.kind == "expense") "−" else "+"} ¥ ${Money.format(entry.rmbMinor)}", style = MaterialTheme.typography.titleMedium, color = if (entry.kind == "expense") ExpenseColor else MaterialTheme.colorScheme.primary)
-            }
-            Text(listOfNotNull(entry.occurredOn, row.groupName, row.eventName).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (entry.currency != "CNY") Text("原币 ${entry.currency} ${Money.format(entry.originalMinor, MoneyCurrency.valueOf(entry.currency).digits)}", style = MaterialTheme.typography.bodySmall)
-            if (entry.note.isNotBlank()) Text(entry.note, style = MaterialTheme.typography.bodyMedium)
-            if (excluded) Text("不计入统计", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
 private fun EmptyText(text: String) {
-    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.large) {
-        Column(Modifier.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.primaryContainer) {
-                Box(Modifier.padding(16.dp)) { LedgerNavIcon(0) }
-            }
-            Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-        }
+    Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        LedgerIcon("ledger", 32.dp, MaterialTheme.colorScheme.primary)
+        Text(text, Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -446,16 +469,15 @@ fun ErrorText(text: String) {
 fun ChoiceField(label: String, value: String, choices: List<Pair<String, String>>, enabled: Boolean = true, choose: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val prepareSelection = rememberPrepareSelection()
-    Column {
-        Text(label, style = MaterialTheme.typography.labelMedium)
-        Box {
-            OutlinedButton(onClick = { prepareSelection(); open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = MaterialTheme.shapes.small) {
-                Text(value, modifier = Modifier.weight(1f)); Text("▾")
-            }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 320.dp)) {
-                choices.forEach { (id, name) ->
-                    DropdownMenuItem(text = { Text(name) }, onClick = { open = false; choose(id) })
-                }
+    Box {
+        FieldRow(label, value, enabled, icon = when (label) {
+            "付款人", "转出人", "收款人" -> "person"
+            "关联事件" -> "calendar"
+            else -> null
+        }) { prepareSelection(); open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 320.dp)) {
+            choices.forEach { (id, name) ->
+                DropdownMenuItem(text = { Text(name) }, onClick = { open = false; choose(id) })
             }
         }
     }

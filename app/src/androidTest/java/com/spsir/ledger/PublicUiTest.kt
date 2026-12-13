@@ -47,12 +47,14 @@ class PublicUiTest {
         compose.setContent { LedgerTheme { LedgerScreen(state(),deletePublic={ _,id,done -> deleted=id;done() }) } }
         compose.onNodeWithText("事件",useUnmergedTree=true).performClick()
         compose.onNodeWithText("北欧旅行").performClick()
-        compose.onNodeWithText("我的支出 ¥ 730.00").assertIsDisplayed()
+        compose.onNodeWithText("我的支出").assertIsDisplayed()
+        compose.onNodeWithText("¥ 730.00").assertIsDisplayed()
         capture("02-expenses")
         compose.onNodeWithText("结算",substring=false).performClick()
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("甲 → 我  ¥ 295.00"))
-        compose.onNodeWithText("甲 → 我  ¥ 295.00").assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("甲 → 我"))
+        compose.onNodeWithText("甲 → 我").assertTextContains("¥ 295.00").assertIsDisplayed()
         capture("03-settlement")
+        compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText("流水",useUnmergedTree=true).performClick()
         compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("酒店民宿"))
         compose.onNodeWithText("酒店民宿",substring=false).performClick()
@@ -60,7 +62,7 @@ class PublicUiTest {
         compose.onNodeWithText("项目总额").assertTextContains("1200.00")
         capture("04-editor")
         compose.onNodeWithText("删除公共开支").performScrollTo().performClick()
-        compose.onNodeWithText("将同步更新所有人的分摊。").assertIsDisplayed()
+        compose.onNodeWithText("将重新计算所有人的分摊，并移除对应的个人流水。").assertIsDisplayed()
         compose.onNodeWithText("确认删除").performClick()
         compose.runOnIdle { assertEquals("stay",deleted) }
     }
@@ -75,9 +77,10 @@ class PublicUiTest {
         compose.onNodeWithText("北欧旅行",substring=false).performClick()
         compose.onNodeWithText("项目总额").assertTextContains("120")
         compose.onNodeWithTag("participant-me").performScrollTo().performClick()
-        compose.onNodeWithText("我的支出 ¥ 0.00").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("不计入我的流水").assertIsDisplayed()
+        compose.onNodeWithText("¥ 0.00").assertIsDisplayed()
         capture("05-split-preview")
-        compose.onNodeWithText("保存",substring=false).performClick()
+        compose.onNodeWithTag("save-entry").performClick()
         compose.runOnIdle { assertEquals("120",saved!!.entry.amount);assertEquals("me",saved!!.payerId);assertEquals(setOf("a","b"),saved!!.participants) }
     }
     @Test fun memberManagementSupportsLongNamesAtLargeFont() {
@@ -95,9 +98,9 @@ class PublicUiTest {
         compose.onAllNodesWithText("改名")[0].performScrollTo().performClick()
         compose.onNodeWithText("新昵称").performScrollTo().performTextReplacement("一起旅行的摄影同行者")
         capture("06-members-large-font")
-        compose.onNodeWithText("保存昵称").performScrollTo().performClick()
+        compose.onNodeWithText("保存昵称").performClick()
         compose.runOnIdle { assertEquals("一起旅行的摄影同行者", renamed) }
-        compose.onNodeWithText("完成", substring = false).performClick()
+        compose.onNodeWithContentDescription("取消").performClick()
     }
 
 }

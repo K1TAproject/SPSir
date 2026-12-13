@@ -2,6 +2,7 @@ package com.spsir.ledger
 
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -38,36 +39,33 @@ fun StatisticsPanel(rows: List<LedgerRow>, categories: List<Category>, scope: St
     val totals = remember(selectedRows) { incomeExpense(selectedRows) }
     val buckets = remember(selectedRows, range, period) { trendBuckets(selectedRows, anchor, period) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        scopeControl()
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatPeriod.entries.forEach { option ->
-                FilterChip(selected = option == period, onClick = { periodName = option.name },
-                    label = { Text("${option.label}度") }, modifier = Modifier.weight(1f).testTag("period-${option.name}"), shape = MaterialTheme.shapes.small)
-            }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LedgerTabs(StatPeriod.entries.map { it.label }, period.ordinal, tags = StatPeriod.entries.map { "period-${it.name}" }) {
+            periodName = StatPeriod.entries[it].name
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = { anchorText = shiftPeriod(anchor, period, -1).toString() }) { Text("上一${period.label}") }
             TextButton(onClick = { pickingDate = true }) { Text("选择日期") }
             TextButton(onClick = { anchorText = shiftPeriod(anchor, period, 1).toString() }) { Text("下一${period.label}") }
         }
-        Text(if (range.start == range.end) range.start.toString() else "${range.start} ～ ${range.end}",
-            style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("stat-range"))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            if (period == StatPeriod.WEEK) Text("周一至周日", style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (range.start == range.end) range.start.toString() else "${range.start} ～ ${range.end}",
+                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("stat-range"))
+                if (period == StatPeriod.WEEK) Text("周一至周日", style = MaterialTheme.typography.bodySmall)
+            }
             TextButton(onClick = { anchorText = LocalDate.now().toString() }, contentPadding = PaddingValues(0.dp)) { Text("回到本${period.label}") }
         }
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = SummaryColor, contentColor = OnSummaryColor)) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("${period.label}度收支一览", style = MaterialTheme.typography.titleMedium)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TotalAmount("支出", totals.expense, Modifier.weight(1f).testTag("stat-expense"))
-                    TotalAmount("收入", totals.income, Modifier.weight(1f).testTag("stat-income"))
-                    TotalAmount("收支差额", totals.net, Modifier.weight(1f).testTag("stat-net"))
-                }
-                Text("计入统计 ${selectedRows.size} 笔", style = MaterialTheme.typography.bodySmall)
-            }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("计入统计 ${selectedRows.size} 笔", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            scopeControl()
         }
+        TotalAmount("支出", totals.expense, Modifier.testTag("stat-expense"), true)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TotalAmount("收入", totals.income, Modifier.weight(1f).testTag("stat-income"))
+            TotalAmount("收支差额", totals.net, Modifier.weight(1f).testTag("stat-net"))
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface)
         IncomeExpenseChart(buckets, period)
         key(period, range) { CategoryBreakdown(selectedRows, categories) }
     }
@@ -80,6 +78,7 @@ fun StatisticsPanel(rows: List<LedgerRow>, categories: List<Category>, scope: St
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(input, { input = it; error = null }, label = { Text("日期（YYYY-MM-DD）") },
                         singleLine = true, modifier = Modifier.testTag("stat-date-input"))
+                    LedgerDateField("日历", input) { input = it; error = null }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
@@ -93,17 +92,17 @@ fun StatisticsPanel(rows: List<LedgerRow>, categories: List<Category>, scope: St
 }
 
 @Composable
-private fun TotalAmount(label: String, value: Long, modifier: Modifier) {
+private fun TotalAmount(label: String, value: Long, modifier: Modifier, prominent: Boolean = false) {
     Column(modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, style = MaterialTheme.typography.labelLarge)
-        Text("¥ ${Money.format(value)}", style = MaterialTheme.typography.titleMedium)
+        Text("¥ ${Money.format(value)}", style = if (prominent) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleMedium)
     }
 }
 
 @Composable
 private fun IncomeExpenseChart(buckets: List<TrendBucket>, period: StatPeriod) {
-    val incomeColor = MaterialTheme.colorScheme.primary
-    val expenseColor = ExpenseColor
+    val incomeColor = MaterialTheme.colorScheme.tertiary
+    val expenseColor = MaterialTheme.colorScheme.primary
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     val textColor = MaterialTheme.colorScheme.onSurfaceVariant
     val fontSize = with(LocalDensity.current) { 10.sp.toPx() }
@@ -111,8 +110,8 @@ private fun IncomeExpenseChart(buckets: List<TrendBucket>, period: StatPeriod) {
     var selected by rememberSaveable(buckets) { mutableIntStateOf(0) }
     var expanded by rememberSaveable(period) { mutableStateOf(false) }
     val current = buckets[selected.coerceIn(buckets.indices)]
-    OutlinedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(if (period == StatPeriod.DAY) "当日收支对比" else "收支趋势", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Legend("支出", expenseColor)
@@ -179,10 +178,9 @@ fun CategoryBreakdown(rows: List<LedgerRow>, categories: List<Category>, allowIn
     val total = slices.sumOf { it.amount }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
-        if (allowIncome) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("expense" to "支出占比", "income" to "收入占比").forEach { (key, label) ->
-                FilterChip(selected = key == kind, onClick = { kind = key; parentId = null }, label = { Text(label) })
-            }
+        if (allowIncome) LedgerTabs(listOf("支出占比", "收入占比"), if (kind == "expense") 0 else 1) {
+            kind = if (it == 0) "expense" else "income"
+            parentId = null
         }
         if (parent != null) {
             TextButton(onClick = { parentId = null }) { Text("返回全部类别") }
@@ -191,17 +189,20 @@ fun CategoryBreakdown(rows: List<LedgerRow>, categories: List<Category>, allowIn
         if (slices.isEmpty()) Text("暂无${if (kind == "expense") "支出" else "收入"}", modifier = Modifier.padding(vertical = 12.dp))
         slices.forEach { slice ->
             val hasChildren = parentId == null && categories.any { it.parentId == slice.id }
-            OutlinedCard(onClick = { if (hasChildren) parentId = slice.id }, enabled = hasChildren,
-                colors = CardDefaults.outlinedCardColors(disabledContainerColor = MaterialTheme.colorScheme.surface, disabledContentColor = MaterialTheme.colorScheme.onSurface),
-                modifier = Modifier.fillMaxWidth().testTag("share-${slice.id}")) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(slice.label, modifier = Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().testTag("share-${slice.id}").semantics(mergeDescendants = true) {}
+                .then(if (hasChildren) Modifier.clickable { parentId = slice.id } else Modifier).heightIn(min = 56.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LedgerIcon(slice.id, 26.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(slice.label, Modifier.weight(1f))
+                        Text("¥ ${Money.format(slice.amount)}")
                         Text(sharePercent(slice.amount, total))
                     }
-                    LinearProgressIndicator(progress = { if (total == 0L) 0f else (slice.amount.toDouble() / total).toFloat() }, modifier = Modifier.fillMaxWidth())
-                    Text("¥ ${Money.format(slice.amount)}${if (hasChildren) "  ›" else ""}", style = MaterialTheme.typography.bodySmall)
+                    LinearProgressIndicator(progress = { if (total == 0L) 0f else (slice.amount.toDouble() / total).toFloat() },
+                        modifier = Modifier.fillMaxWidth(), trackColor = MaterialTheme.colorScheme.surfaceVariant, drawStopIndicator = {})
                 }
+                if (hasChildren) LedgerIcon("next", 16.dp)
             }
         }
     }
